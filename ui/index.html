@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Internal Developer Platform</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+
+  <!-- Navbar -->
+  <nav class="navbar">
+    <a class="navbar-brand" href="#">
+      <span class="logo">⚡</span>
+      <span>Internal Developer <b>Platform</b></span>
+    </a>
+    <div class="main-nav">
+      <button class="nav-btn active" onclick="showView('catalog')">📦 Catalog</button>
+      <button class="nav-btn" onclick="showView('templates')">🏗️ Templates</button>
+      <button class="nav-btn" onclick="showView('deployments')">🚀 Deployments</button>
+    </div>
+    <div class="navbar-status">
+      <span class="status-dot"></span>
+      <span id="api-status">API: connecting...</span>
+      <span id="service-count"></span>
+    </div>
+  </nav>
+
+  <!-- Main Content -->
+  <main class="content">
+
+    <!-- Stats Bar -->
+    <div class="stats-bar" id="stats-bar">
+      <div class="stat-card green">
+        <div class="label">Healthy Services</div>
+        <div class="value" id="stat-healthy">—</div>
+        <div class="sub">Passing health checks</div>
+      </div>
+      <div class="stat-card yellow">
+        <div class="label">Degraded</div>
+        <div class="value" id="stat-degraded">—</div>
+        <div class="sub">Needs attention</div>
+      </div>
+      <div class="stat-card red">
+        <div class="label">Down</div>
+        <div class="value" id="stat-down">—</div>
+        <div class="sub">Critical alert</div>
+      </div>
+      <div class="stat-card blue">
+        <div class="label">Total Services</div>
+        <div class="value" id="stat-total">—</div>
+        <div class="sub">Registered in catalog</div>
+      </div>
+    </div>
+
+    <!-- ── Catalog View ── -->
+    <div id="view-catalog">
+      <div class="panel">
+        <div class="panel-header">
+          <h2><span class="icon">📦</span> Service Catalog</h2>
+          <div class="toolbar">
+            <input class="search-input" type="text" id="search-input" placeholder="🔍 Search services..." oninput="filterServices()">
+            <select id="team-filter" onchange="filterServices()">
+              <option value="">All teams</option>
+            </select>
+            <select id="health-filter" onchange="filterServices()">
+              <option value="">All health</option>
+              <option value="healthy">✅ Healthy</option>
+              <option value="degraded">⚠️ Degraded</option>
+              <option value="down">🔴 Down</option>
+              <option value="unknown">❓ Unknown</option>
+            </select>
+            <button class="btn btn-primary" onclick="openRegisterModal()">＋ Register Service</button>
+          </div>
+        </div>
+        <div class="panel-body" style="padding:0">
+          <div id="catalog-loading" class="loading"><div class="spinner"></div> Loading services...</div>
+          <div class="table-wrapper" id="catalog-table-wrapper" style="display:none">
+            <table id="services-table">
+              <thead>
+                <tr>
+                  <th>Service</th>
+                  <th>Team</th>
+                  <th>Tech Stack</th>
+                  <th>Health</th>
+                  <th>Last Deployed</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="services-tbody"></tbody>
+            </table>
+          </div>
+          <div id="catalog-empty" class="empty-state" style="display:none">
+            <div class="icon">📭</div>
+            <h3>No services found</h3>
+            <p>Try adjusting your filters or register a new service.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── Templates View ── -->
+    <div id="view-templates" style="display:none">
+      <div class="panel">
+        <div class="panel-header">
+          <h2><span class="icon">🏗️</span> Golden Path Templates</h2>
+          <span style="color:var(--text-secondary);font-size:13px">Scaffold new services from opinionated templates</span>
+        </div>
+        <div class="panel-body">
+          <div id="templates-loading" class="loading"><div class="spinner"></div> Loading templates...</div>
+          <div class="template-grid" id="templates-grid"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── Deployments View ── -->
+    <div id="view-deployments" style="display:none">
+      <div class="panel">
+        <div class="panel-header">
+          <h2><span class="icon">🚀</span> Recent Deployments</h2>
+          <button class="btn btn-secondary btn-sm" onclick="loadDeployments()">↻ Refresh</button>
+        </div>
+        <div class="panel-body">
+          <div id="deployments-content">
+            <p style="color:var(--text-secondary)">Select a service from the Catalog and click <strong>Deploy</strong> to trigger a deployment. Active jobs will appear here.</p>
+            <div id="deployments-list" style="margin-top:16px"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<!-- ── Register Service Modal ── -->
+<div class="modal-backdrop" id="register-modal">
+  <div class="modal">
+    <h3>Register New Service</h3>
+    <div class="form-group">
+      <label class="form-label">Service Name *</label>
+      <input class="form-input" id="reg-name" placeholder="e.g. payment-service" pattern="[a-z][a-z0-9-]+">
+      <div class="form-hint">Lowercase letters, numbers, hyphens only</div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Description *</label>
+      <textarea class="form-textarea" id="reg-desc" placeholder="What does this service do?"></textarea>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Team *</label>
+      <input class="form-input" id="reg-team" placeholder="e.g. platform">
+    </div>
+    <div class="form-group">
+      <label class="form-label">Tech Stack</label>
+      <input class="form-input" id="reg-stack" placeholder="python, fastapi, postgresql (comma separated)">
+    </div>
+    <div class="form-group">
+      <label class="form-label">Repository URL</label>
+      <input class="form-input" id="reg-repo" placeholder="https://github.com/org/repo">
+    </div>
+    <div class="form-group">
+      <label class="form-label">Runbook URL</label>
+      <input class="form-input" id="reg-runbook" placeholder="https://wiki.example.com/runbooks/...">
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="closeModal('register-modal')">Cancel</button>
+      <button class="btn btn-primary" onclick="registerService()">Register Service</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Deploy Modal ── -->
+<div class="modal-backdrop" id="deploy-modal">
+  <div class="modal">
+    <h3>Deploy Service: <span id="deploy-service-name" style="color:var(--accent-blue)"></span></h3>
+    <div class="form-group">
+      <label class="form-label">Image Tag</label>
+      <input class="form-input" id="deploy-tag" value="latest">
+    </div>
+    <div class="form-group">
+      <label class="form-label">Environment</label>
+      <select class="form-select" id="deploy-env">
+        <option value="staging">staging</option>
+        <option value="production">production</option>
+        <option value="dev">dev</option>
+      </select>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="closeModal('deploy-modal')">Cancel</button>
+      <button class="btn btn-primary" onclick="confirmDeploy()">🚀 Deploy</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Scaffold Modal ── -->
+<div class="modal-backdrop" id="scaffold-modal">
+  <div class="modal">
+    <h3>Scaffold from: <span id="scaffold-template-name" style="color:var(--accent-purple)"></span></h3>
+    <div class="form-group">
+      <label class="form-label">Service Name *</label>
+      <input class="form-input" id="scaffold-service-name" placeholder="my-new-service">
+    </div>
+    <div class="form-group">
+      <label class="form-label">Team *</label>
+      <input class="form-input" id="scaffold-team" placeholder="platform">
+    </div>
+    <div id="scaffold-extra-vars"></div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="closeModal('scaffold-modal')">Cancel</button>
+      <button class="btn btn-primary" onclick="doScaffold()">⬇️ Download ZIP</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Job Status Panel ── -->
+<div class="job-panel" id="job-panel">
+  <div class="job-panel-header">
+    <span>🚀 Deployment: <span id="job-service"></span></span>
+    <div style="display:flex;gap:8px;align-items:center">
+      <span id="job-status-badge"></span>
+      <button class="btn btn-sm" style="padding:2px 6px" onclick="closeJobPanel()">✕</button>
+    </div>
+  </div>
+  <div class="job-logs" id="job-logs"></div>
+</div>
+
+<!-- ── Toast Container ── -->
+<div class="toast-container" id="toasts"></div>
+
+<script>
+// ── Config ────────────────────────────────────────────────────────
+const API = 'http://localhost:8000';
+
+// ── State ─────────────────────────────────────────────────────────
+let allServices = [];
+let currentDeployService = null;
+let currentScaffoldTemplate = null;
+let activeJobs = {};
+let jobPollers = {};
+
+// ── Utilities ─────────────────────────────────────────────────────
+function toast(msg, type = 'info', duration = 4000) {
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  const icons = { success: '✅', error: '❌', info: 'ℹ️' };
+  el.innerHTML = `<span>${icons[type] || ''}</span><span>${msg}</span>`;
+  document.getElementById('toasts').appendChild(el);
+  setTimeout(() => el.remove(), duration);
+}
+
+function timeAgo(dateStr) {
+  if (!dateStr) return '—';
+  const diff = Date.now() - new Date(dateStr + 'Z');
+  const m = Math.floor(diff / 60000);
+  if (m < 1)  return 'just now';
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ago`;
+  return `${Math.floor(h / 24)}d ago`;
+}
+
+function healthBadge(h) {
+  const map = {
+    healthy:  '<span class="badge badge-green">● healthy</span>',
+    degraded: '<span class="badge badge-yellow">● degraded</span>',
+    down:     '<span class="badge badge-red">● down</span>',
+    unknown:  '<span class="badge badge-gray">● unknown</span>',
+  };
+  return map[h] || map.unknown;
+}
+
+function openModal(id) { document.getElementById(id).classList.add('open'); }
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+// ── Navigation ────────────────────────────────────────────────────
+function showView(name) {
+  ['catalog', 'templates', 'deployments'].forEach(v => {
+    document.getElementById(`view-${v}`).style.display = v === name ? '' : 'none';
+  });
+  document.querySelectorAll('.nav-btn').forEach((btn, i) => {
+    btn.classList.toggle('active', btn.textContent.toLowerCase().includes(name));
+  });
+  if (name === 'templates') loadTemplates();
+  if (name === 'deployments') loadDeployments();
+}
+
+// ── API Health ────────────────────────────────────────────────────
+async function checkApiHealth() {
+  try {
+    const res = await fetch(`${API}/health`);
+    const data = await res.json();
+    document.getElementById('api-status').textContent = `API: v${data.version} ✓`;
+  } catch {
+    document.getElementById('api-status').textContent = 'API: offline';
+    document.getElementById('api-status').style.color = 'var(--accent-red)';
+  }
+}
+
+// ── Service Catalog ───────────────────────────────────────────────
+async function loadServices() {
+  document.getElementById('catalog-loading').style.display = '';
+  document.getElementById('catalog-table-wrapper').style.display = 'none';
+  document.getElementById('catalog-empty').style.display = 'none';
+
+  try {
+    const res = await fetch(`${API}/services`);
+    allServices = await res.json();
+    populateTeamFilter();
+    renderStats();
+    renderServices(allServices);
+    document.getElementById('service-count').textContent = `${allServices.length} services`;
+  } catch(e) {
+    toast('Failed to load services. Is the API running?', 'error');
+    document.getElementById('catalog-loading').style.display = 'none';
+    document.getElementById('catalog-empty').style.display = '';
+  }
+}
+
+function populateTeamFilter() {
+  const teams = [...new Set(allServices.map(s => s.team))].sort();
+  const sel = document.getElementById('team-filter');
+  sel.innerHTML = '<option value="">All teams</option>';
+  teams.forEach(t => sel.innerHTML += `<option value="${t}">${t}</option>`);
+}
+
+function renderStats() {
+  const counts = allServices.reduce((acc, s) => {
+    acc[s.health] = (acc[s.health] || 0) + 1;
+    return acc;
+  }, {});
+  document.getElementById('stat-healthy').textContent  = counts.healthy  || 0;
+  document.getElementById('stat-degraded').textContent = counts.degraded || 0;
+  document.getElementById('stat-down').textContent     = counts.down     || 0;
+  document.getElementById('stat-total').textContent    = allServices.length;
+}
+
+function filterServices() {
+  const query  = document.getElementById('search-input').value.toLowerCase();
+  const team   = document.getElementById('team-filter').value;
+  const health = document.getElementById('health-filter').value;
+
+  const filtered = allServices.filter(s => {
+    const matchSearch = !query || s.name.includes(query) || s.description.toLowerCase().includes(query) || s.team.includes(query);
+    const matchTeam   = !team   || s.team === team;
+    const matchHealth = !health || s.health === health;
+    return matchSearch && matchTeam && matchHealth;
+  });
+
+  renderServices(filtered);
+}
+
+function renderServices(services) {
+  document.getElementById('catalog-loading').style.display = 'none';
+  const tbody = document.getElementById('services-tbody');
+
+  if (!services.length) {
+    document.getElementById('catalog-table-wrapper').style.display = 'none';
+    document.getElementById('catalog-empty').style.display = '';
+    return;
+  }
+
+  document.getElementById('catalog-table-wrapper').style.display = '';
+  document.getElementById('catalog-empty').style.display = 'none';
+
+  tbody.innerHTML = services.map(s => `
+    <tr>
+      <td>
+        <span class="service-name">${s.name}</span>
+        <span class="team-badge">${s.description.substring(0, 60)}${s.description.length > 60 ? '...' : ''}</span>
+      </td>
+      <td><span class="badge badge-blue">${s.team}</span></td>
+      <td>
+        <div class="tag-list">
+          ${(s.tech_stack || []).map(t => `<span class="tag">${t}</span>`).join('')}
+        </div>
+      </td>
+      <td>${healthBadge(s.health)}</td>
+      <td style="color:var(--text-secondary);font-size:12px">${timeAgo(s.last_deployed)}</td>
+      <td>
+        <div style="display:flex;gap:6px">
+          <button class="btn btn-sm btn-primary" onclick="openDeployModal('${s.name}')">🚀 Deploy</button>
+          <button class="btn btn-sm btn-danger" onclick="deleteService('${s.name}')">🗑</button>
+        </div>
+      </td>
+    </tr>
+  `).join('');
+}
+
+// ── Register Service ──────────────────────────────────────────────
+function openRegisterModal() { openModal('register-modal'); }
+
+async function registerService() {
+  const name = document.getElementById('reg-name').value.trim();
+  const desc = document.getElementById('reg-desc').value.trim();
+  const team = document.getElementById('reg-team').value.trim();
+  const stackRaw = document.getElementById('reg-stack').value.trim();
+
+  if (!name || !desc || !team) { toast('Name, description, and team are required.', 'error'); return; }
+
+  const payload = {
+    name, description: desc, team,
+    tech_stack: stackRaw ? stackRaw.split(',').map(s => s.trim()).filter(Boolean) : [],
+    repo_url: document.getElementById('reg-repo').value.trim(),
+    runbook_url: document.getElementById('reg-runbook').value.trim(),
+    tags: {}
+  };
+
+  try {
+    const res = await fetch(`${API}/services`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.detail || 'Registration failed');
+    }
+    toast(`Service '${name}' registered successfully!`, 'success');
+    closeModal('register-modal');
+    document.getElementById('reg-name').value = '';
+    document.getElementById('reg-desc').value = '';
+    document.getElementById('reg-team').value = '';
+    document.getElementById('reg-stack').value = '';
+    document.getElementById('reg-repo').value = '';
+    document.getElementById('reg-runbook').value = '';
+    loadServices();
+  } catch(e) {
+    toast(`Error: ${e.message}`, 'error');
+  }
+}
+
+// ── Delete Service ────────────────────────────────────────────────
+async function deleteService(name) {
+  if (!confirm(`Delete service '${name}'? This cannot be undone.`)) return;
+  try {
+    const res = await fetch(`${API}/services/${name}`, { method: 'DELETE' });
+    if (!res.ok) throw new Error('Delete failed');
+    toast(`Service '${name}' deleted.`, 'success');
+    loadServices();
+  } catch(e) {
+    toast(`Error deleting service: ${e.message}`, 'error');
+  }
+}
+
+// ── Deployments ───────────────────────────────────────────────────
+function openDeployModal(serviceName) {
+  currentDeployService = serviceName;
+  document.getElementById('deploy-service-name').textContent = serviceName;
+  openModal('deploy-modal');
+}
+
+async function confirmDeploy() {
+  const tag = document.getElementById('deploy-tag').value.trim() || 'latest';
+  const env = document.getElementById('deploy-env').value;
+
+  closeModal('deploy-modal');
+  toast(`Deploying ${currentDeployService}:${tag} to ${env}...`, 'info');
+
+  try {
+    const res = await fetch(`${API}/services/${currentDeployService}/deploy`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ image_tag: tag, environment: env, triggered_by: 'idp-ui' })
+    });
+    const job = await res.json();
+    showJobPanel(job);
+    startJobPolling(job.job_id);
+    showView('deployments');
+  } catch(e) {
+    toast(`Deployment failed: ${e.message}`, 'error');
+  }
+}
+
+function showJobPanel(job) {
+  document.getElementById('job-panel').classList.add('open');
+  document.getElementById('job-service').textContent = job.service_name;
+  updateJobPanel(job);
+}
+
+function updateJobPanel(job) {
+  const statusMap = {
+    pending: '<span class="badge badge-gray">pending</span>',
+    running: '<span class="badge badge-yellow">running</span>',
+    success: '<span class="badge badge-green">success</span>',
+    failed:  '<span class="badge badge-red">failed</span>',
+  };
+  document.getElementById('job-status-badge').innerHTML = statusMap[job.status] || '';
+  const logsEl = document.getElementById('job-logs');
+  logsEl.innerHTML = (job.logs || []).map(l => `<div class="job-log-line">${l}</div>`).join('');
+  logsEl.scrollTop = logsEl.scrollHeight;
+}
+
+function closeJobPanel() {
+  document.getElementById('job-panel').classList.remove('open');
+}
+
+async function startJobPolling(jobId) {
+  const poll = async () => {
+    try {
+      const res = await fetch(`${API}/jobs/${jobId}`);
+      const job = await res.json();
+      updateJobPanel(job);
+      addDeploymentToList(job);
+
+      if (['success', 'failed'].includes(job.status)) {
+        clearInterval(jobPollers[jobId]);
+        delete jobPollers[jobId];
+        if (job.status === 'success') {
+          toast(`✅ Deployment of ${job.service_name} succeeded!`, 'success');
+          loadServices();
+        } else {
+          toast(`❌ Deployment of ${job.service_name} failed.`, 'error');
+        }
+      }
+    } catch (e) { /* ignore poll errors */ }
+  };
+  jobPollers[jobId] = setInterval(poll, 1500);
+  poll();
+}
+
+function addDeploymentToList(job) {
+  const list = document.getElementById('deployments-list');
+  const existing = document.getElementById(`job-${job.job_id}`);
+  const statusMap = {
+    pending: '⏳', running: '🔄', success: '✅', failed: '❌'
+  };
+  const html = `
+    <div id="job-${job.job_id}" class="panel" style="margin-bottom:12px">
+      <div class="panel-body" style="padding:14px 16px">
+        <div style="display:flex;align-items:center;justify-content:space-between">
+          <div>
+            <strong>${statusMap[job.status]} ${job.service_name}</strong>
+            <span style="color:var(--text-secondary);margin-left:8px;font-size:12px">${job.image_tag} → ${job.environment}</span>
+          </div>
+          <span style="color:var(--text-muted);font-size:12px">${new Date(job.created_at).toLocaleTimeString()}</span>
+        </div>
+        <div style="font-family:var(--font-mono);font-size:11px;color:var(--accent-green);margin-top:8px;background:var(--bg-primary);padding:8px;border-radius:4px;max-height:80px;overflow-y:auto">
+          ${(job.logs || []).join('<br>')}
+        </div>
+      </div>
+    </div>`;
+  if (existing) existing.outerHTML = html;
+  else list.insertAdjacentHTML('afterbegin', html);
+}
+
+function loadDeployments() {
+  // Deployments are populated via polling; just show the current list.
+}
+
+// ── Templates ─────────────────────────────────────────────────────
+const TEMPLATE_ICONS = {
+  'python-microservice': '🐍',
+  'node-microservice':   '🟩',
+  'terraform-module':    '🏗️',
+};
+
+async function loadTemplates() {
+  document.getElementById('templates-loading').style.display = '';
+  document.getElementById('templates-grid').innerHTML = '';
+  try {
+    const res = await fetch(`${API}/templates`);
+    const templates = await res.json();
+    document.getElementById('templates-loading').style.display = 'none';
+    renderTemplates(templates);
+  } catch(e) {
+    toast('Failed to load templates.', 'error');
+    document.getElementById('templates-loading').style.display = 'none';
+  }
+}
+
+function renderTemplates(templates) {
+  const grid = document.getElementById('templates-grid');
+  grid.innerHTML = templates.map(t => `
+    <div class="template-card">
+      <div class="template-icon">${TEMPLATE_ICONS[t.id] || '📋'}</div>
+      <div class="template-name">${t.name}</div>
+      <div class="template-desc">${t.description}</div>
+      <div class="tag-list">
+        ${t.tech_stack.map(s => `<span class="tag">${s}</span>`).join('')}
+      </div>
+      <div class="template-actions">
+        <button class="btn btn-primary btn-sm" onclick="openScaffoldModal('${t.id}', '${t.name}', ${JSON.stringify(t.variables).replace(/"/g, '&quot;')})">
+          ⬇️ Scaffold
+        </button>
+        <span style="font-size:11px;color:var(--text-muted);align-self:center">v${t.version}</span>
+      </div>
+    </div>
+  `).join('');
+}
+
+function openScaffoldModal(templateId, templateName, variables) {
+  currentScaffoldTemplate = templateId;
+  document.getElementById('scaffold-template-name').textContent = templateName;
+  document.getElementById('scaffold-service-name').value = '';
+  document.getElementById('scaffold-team').value = '';
+
+  // Render extra variables (excluding service_name and team which have dedicated fields)
+  const extraVars = variables.filter(v => !['service_name', 'team'].includes(v.name));
+  const container = document.getElementById('scaffold-extra-vars');
+  container.innerHTML = extraVars.map(v => `
+    <div class="form-group">
+      <label class="form-label">${v.name}${v.required ? ' *' : ''}</label>
+      <input class="form-input scaffold-var" data-var="${v.name}" value="${v.default || ''}" placeholder="${v.description}">
+    </div>
+  `).join('');
+
+  openModal('scaffold-modal');
+}
+
+async function doScaffold() {
+  const serviceName = document.getElementById('scaffold-service-name').value.trim();
+  const team = document.getElementById('scaffold-team').value.trim();
+  if (!serviceName || !team) { toast('Service name and team are required.', 'error'); return; }
+
+  const variables = {};
+  document.querySelectorAll('.scaffold-var').forEach(el => {
+    variables[el.dataset.var] = el.value;
+  });
+
+  try {
+    const res = await fetch(`${API}/scaffold`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        template_id: currentScaffoldTemplate,
+        service_name: serviceName,
+        team,
+        variables,
+      })
+    });
+    if (!res.ok) throw new Error('Scaffold failed');
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${serviceName}.zip`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast(`Scaffolded '${serviceName}' successfully!`, 'success');
+    closeModal('scaffold-modal');
+  } catch(e) {
+    toast(`Scaffold error: ${e.message}`, 'error');
+  }
+}
+
+// ── Init ──────────────────────────────────────────────────────────
+(async () => {
+  await checkApiHealth();
+  await loadServices();
+})();
+</script>
+</body>
+</html>

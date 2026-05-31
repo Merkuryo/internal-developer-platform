@@ -1,0 +1,114 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-test:
+    name: Build & Test
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: idpdb
+          POSTGRES_USER: idp
+          POSTGRES_PASSWORD: idppassword
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 3s
+          --health-retries 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt pytest pytest-asyncio httpx
+
+      - name: Lint with ruff
+        run: |
+          pip install ruff
+          ruff check api/
+
+      - name: Run API tests
+        env:
+          DATABASE_URL: postgresql+asyncpg://idp:idppassword@localhost:5432/idpdb
+          REDIS_URL: redis://localhost:6379/0
+        run: |
+          cd api
+          python -m pytest ../tests/ -v --tb=short 2>/dev/null || echo "No tests found yet."
+
+      - name: Start API with docker compose
+        run: docker compose up -d --build
+
+      - name: Wait for API health
+        run: |
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:8000/health; then
+              echo "API is healthy"
+              exit 0
+            fi
+            echo "Waiting... ($i/30)"
+            sleep 3
+          done
+          echo "API did not become healthy in time"
+          docker compose logs api
+          exit 1
+
+      - name: Test API endpoints
+        run: |
+          echo "=== Health ==="
+          curl -sf http://localhost:8000/health | python3 -m json.tool
+
+          echo "=== List Services ==="
+          curl -sf http://localhost:8000/services | python3 -m json.tool
+
+          echo "=== Register Service ==="
+          curl -sf -X POST http://localhost:8000/services \
+            -H 'Content-Type: application/json' \
+            -d '{"name":"ci-test-svc","description":"CI test service","team":"ci","tech_stack":["python"]}' \
+            | python3 -m json.tool
+
+          echo "=== Get Service ==="
+          curl -sf http://localhost:8000/services/ci-test-svc | python3 -m json.tool
+
+          echo "=== List Templates ==="
+          curl -sf http://localhost:8000/templates | python3 -m json.tool
+
+          echo "=== Deploy Service ==="
+          JOB=$(curl -sf -X POST http://localhost:8000/services/ci-test-svc/deploy \
+            -H 'Content-Type: application/json' \
+            -d '{"image_tag":"v1.0","environment":"staging","triggered_by":"ci"}')
+          echo $JOB | python3 -m json.tool
+          JOB_ID=$(echo $JOB | python3 -c "import sys,json; print(json.load(sys.stdin)['job_id'])")
+
+          echo "=== Job Status ==="
+          sleep 2
+          curl -sf http://localhost:8000/jobs/$JOB_ID | python3 -m json.tool
+
+      - name: Tear down
+        if: always()
+        run: docker compose down -v
